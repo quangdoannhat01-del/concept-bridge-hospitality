@@ -100,6 +100,46 @@
         statusEl.textContent = 'Lỗi: ' + err.message;
       }
     };
+    function escapeHtml(str = "") {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function renderCardMarkdown(raw = "") {
+  const cleaned = raw.trim().replace(/^\*\*|\*\*$/g, "");
+  const lines = cleaned.split(/\r?\n/);
+  const htmlParts = [];
+  let inList = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed === "**") continue;
+
+    const bulletMatch = trimmed.match(/^[-*]\s+(.*)$/);
+    if (bulletMatch) {
+      if (!inList) {
+        htmlParts.push("<ul>");
+        inList = true;
+      }
+      const itemHtml = escapeHtml(bulletMatch[1]).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+      htmlParts.push(`<li>${itemHtml}</li>`);
+    } else {
+      if (inList) {
+        htmlParts.push("</ul>");
+        inList = false;
+      }
+      const pHtml = escapeHtml(trimmed).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+      htmlParts.push(`<p>${pHtml}</p>`);
+    }
+  }
+
+  if (inList) htmlParts.push("</ul>");
+  return htmlParts.join("");
+}
   </script>
 </body>
 </html>
