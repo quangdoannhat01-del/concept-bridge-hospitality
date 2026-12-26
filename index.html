@@ -12,7 +12,11 @@
     button { padding: 10px 14px; border-radius: 8px; border: 0; background: #38bdf8; color: #0f172a; font-weight: 600; cursor: pointer; }
     button.secondary { background: #334155; color: #e2e8f0; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px; white-space: pre-wrap; line-height: 1.5; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px; line-height: 1.5; }
+    .card > strong { display: block; margin-bottom: 8px; }
+    .card p { margin: 0 0 8px; }
+    .card ul { margin: 0 0 8px; padding-left: 18px; }
+    .card li { margin-bottom: 6px; }
     .muted { color: #94a3b8; font-size: 13px; }
   </style>
 </head>
@@ -57,15 +61,60 @@
       statusEl.textContent = 'Đã xóa API key.';
     };
 
-    function splitBlocks(text) {
-      const m1 = text.match(/1\.\s*Quy luật cốt lõi[\s\S]*?(?=2\.\s*Ánh xạ|$)/i);
-      const m2 = text.match(/2\.\s*Ánh xạ[\s\S]*?(?=3\.\s*Câu hỏi phản biện|$)/i);
-      const m3 = text.match(/3\.\s*Câu hỏi phản biện[\s\S]*/i);
-      if (!m1 && !m2 && !m3) return [text, text, text];
+    function escapeHtml(str = "") {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function renderCardMarkdown(raw = "") {
+      const cleaned = raw.trim().replace(/^\*\*|\*\*$/g, "");
+      const lines = cleaned.split(/\r?\n/);
+      const htmlParts = [];
+      let inList = false;
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed === "**") continue;
+
+        const bulletMatch = trimmed.match(/^(?:[-*]|\d+\.)\s+(.*)$/);
+        if (bulletMatch) {
+          if (!inList) {
+            htmlParts.push("<ul>");
+            inList = true;
+          }
+          const itemHtml = escapeHtml(bulletMatch[1]).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+          htmlParts.push(`<li>${itemHtml}</li>`);
+        } else {
+          if (inList) {
+            htmlParts.push("</ul>");
+            inList = false;
+          }
+          const pHtml = escapeHtml(trimmed).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+          htmlParts.push(`<p>${pHtml}</p>`);
+        }
+      }
+
+      if (inList) htmlParts.push("</ul>");
+      return htmlParts.join("");
+    }
+
+    function splitBlocks(text = "") {
+      const clean = text.replace(/\r\n/g, "\n").trim();
+      const m1 = clean.match(/(?:^|\n)\s*1\.\s*\*{0,2}Quy luật cốt lõi[^\n]*\*{0,2}[:\s]*([\s\S]*?)(?=(?:\n\s*2\.\s*\*{0,2}Ánh xạ)|$)/i);
+      const m2 = clean.match(/(?:^|\n)\s*2\.\s*\*{0,2}Ánh xạ[^\n]*\*{0,2}[:\s]*([\s\S]*?)(?=(?:\n\s*3\.\s*\*{0,2}Câu hỏi)|$)/i);
+      const m3 = clean.match(/(?:^|\n)\s*3\.\s*\*{0,2}Câu hỏi phản biện[^\n]*\*{0,2}[:\s]*([\s\S]*)$/i);
+
+      if (!m1 && !m2 && !m3) {
+        return [clean, "", ""];
+      }
       return [
-        (m1?.[0] || '').replace(/^1\.\s*Quy luật cốt lõi\s*/i, '').trim(),
-        (m2?.[0] || '').replace(/^2\.\s*Ánh xạ[^\n]*\n?/i, '').trim(),
-        (m3?.[0] || '').replace(/^3\.\s*Câu hỏi phản biện\s*/i, '').trim(),
+        (m1?.[1] || "").trim(),
+        (m2?.[1] || "").trim(),
+        (m3?.[1] || "").trim(),
       ];
     }
 
@@ -92,54 +141,19 @@
         if (!res.ok) throw new Error(data.error?.message || 'Lỗi gọi API');
         const out = data.candidates?.[0]?.content?.parts?.map(p => p.text).join('\n') || '';
         const [b1, b2, b3] = splitBlocks(out);
-        c1.textContent = b1 || out;
-        c2.textContent = b2 || out;
-        c3.textContent = b3 || out;
+
+        c1.classList.remove('muted');
+        c2.classList.remove('muted');
+        c3.classList.remove('muted');
+
+        c1.innerHTML = renderCardMarkdown(b1 || out);
+        c2.innerHTML = renderCardMarkdown(b2 || 'Không tách được phần ánh xạ.');
+        c3.innerHTML = renderCardMarkdown(b3 || 'Không tách được câu hỏi phản biện.');
         statusEl.textContent = 'Xong.';
       } catch (err) {
         statusEl.textContent = 'Lỗi: ' + err.message;
       }
     };
-    function escapeHtml(str = "") {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function renderCardMarkdown(raw = "") {
-  const cleaned = raw.trim().replace(/^\*\*|\*\*$/g, "");
-  const lines = cleaned.split(/\r?\n/);
-  const htmlParts = [];
-  let inList = false;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed === "**") continue;
-
-    const bulletMatch = trimmed.match(/^[-*]\s+(.*)$/);
-    if (bulletMatch) {
-      if (!inList) {
-        htmlParts.push("<ul>");
-        inList = true;
-      }
-      const itemHtml = escapeHtml(bulletMatch[1]).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-      htmlParts.push(`<li>${itemHtml}</li>`);
-    } else {
-      if (inList) {
-        htmlParts.push("</ul>");
-        inList = false;
-      }
-      const pHtml = escapeHtml(trimmed).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-      htmlParts.push(`<p>${pHtml}</p>`);
-    }
-  }
-
-  if (inList) htmlParts.push("</ul>");
-  return htmlParts.join("");
-}
   </script>
 </body>
 </html>
