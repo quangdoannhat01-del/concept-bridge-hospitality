@@ -71,7 +71,10 @@
     }
 
    function renderCardMarkdown(raw = "") {
-  const cleaned = raw.trim().replace(/^\*\*|\*\*$/g, "");
+  const cleaned = raw
+  .trim()
+  .replace(/^\*{1,2}|\*{1,2}$/g, "")
+  .replace(/^[^A-Za-zÀ-ỹ0-9]*Quy luật cốt lõi\*{0,2}\s*[:\-]?\s*/i, "");
   const lines = cleaned.split(/\r?\n/);
   const htmlParts = [];
   let inList = false;
@@ -106,33 +109,47 @@
 }
 
 function splitBlocks(text = "") {
-  const clean = text.replace(/\r\n/g, "\n").trim();
+  const clean = text
+    .replace(/\r\n/g, "\n")
+    .replace(/^\s*(?:[-*•]\s*)?\*{0,2}Quy luật cốt lõi\*{0,2}\s*[:\-]?\s*\n?/i, "1. Quy luật cốt lõi: ")
+    .trim();
 
-  // Tách không phân biệt có số 1./2./3. hay dấu bullet/sao ở đầu hay không
-  const s1 = clean.search(/(?:^|\n)\s*(?:[-*•]\s*)?(?:1\.\s*)?\*{0,2}Quy luật cốt lõi/i);
-  const s2 = clean.search(/(?:^|\n)\s*(?:[-*•]\s*)?(?:2\.\s*)?\*{0,2}Ánh xạ/i);
-  const s3 = clean.search(/(?:^|\n)\s*(?:[-*•]\s*)?(?:3\.\s*)?\*{0,2}Câu hỏi phản biện/i);
+  const findIndex = (patterns) => {
+    for (const re of patterns) {
+      const m = clean.match(re);
+      if (m && typeof m.index === "number") return { index: m.index, length: m[0].length };
+    }
+    return null;
+  };
 
-  const cutHeader = (chunk) =>
-    chunk
-      .replace(/^\s*(?:[-*•]\s*)?(?:[123]\.\s*)?\*{0,2}(?:Quy luật cốt lõi|Ánh xạ[^:\n]*|Câu hỏi phản biện)\*{0,2}\s*[:\-]?\s*/i, "")
-      .trim();
+  const h1 = findIndex([
+    /(?:^|\n)\s*(?:[-*•]\s*)?(?:1\.\s*)?\*{0,2}Quy luật cốt lõi[^\n]*\*{0,2}\s*[:\-]?/i,
+  ]);
+  const h2 = findIndex([
+    /(?:^|\n)\s*(?:[-*•]\s*)?(?:2\.\s*)?\*{0,2}Ánh xạ[^\n]*\*{0,2}\s*[:\-]?/i,
+  ]);
+  const h3 = findIndex([
+    /(?:^|\n)\s*(?:[-*•]\s*)?(?:3\.\s*)?\*{0,2}Câu hỏi phản biện[^\n]*\*{0,2}\s*[:\-]?/i,
+  ]);
 
-  if (s2 === -1 && s3 === -1) return [clean, "", ""];
+  if (!h2 && !h3) {
+    return [clean, "", ""];
+  }
 
-  const b1 = s1 !== -1
-    ? clean.slice(s1, s2 !== -1 ? s2 : (s3 !== -1 ? s3 : clean.length))
-    : clean.slice(0, s2 !== -1 ? s2 : s3);
+  const start1 = h1 ? h1.index + h1.length : 0;
+  const end1 = h2 ? h2.index : (h3 ? h3.index : clean.length);
 
-  const b2 = s2 !== -1
-    ? clean.slice(s2, s3 !== -1 ? s3 : clean.length)
-    : "";
+  const start2 = h2 ? h2.index + h2.length : -1;
+  const end2 = h3 ? h3.index : clean.length;
 
-  const b3 = s3 !== -1 ? clean.slice(s3) : "";
+  const start3 = h3 ? h3.index + h3.length : -1;
 
-  return [cutHeader(b1), cutHeader(b2), cutHeader(b3)];
+  const b1 = clean.slice(start1, end1).trim();
+  const b2 = start2 !== -1 ? clean.slice(start2, end2).trim() : "";
+  const b3 = start3 !== -1 ? clean.slice(start3).trim() : "";
+
+  return [b1, b2, b3];
 }
-
     document.getElementById('runBtn').onclick = async () => {
       const apiKey = (localStorage.getItem('gemini_byok_key') || keyInput.value).trim();
       const concept = document.getElementById('concept').value.trim();
