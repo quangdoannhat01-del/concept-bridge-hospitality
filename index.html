@@ -70,53 +70,68 @@
         .replace(/'/g, "&#39;");
     }
 
-    function renderCardMarkdown(raw = "") {
-      const cleaned = raw.trim().replace(/^\*\*|\*\*$/g, "");
-      const lines = cleaned.split(/\r?\n/);
-      const htmlParts = [];
-      let inList = false;
+   function renderCardMarkdown(raw = "") {
+  const cleaned = raw.trim().replace(/^\*\*|\*\*$/g, "");
+  const lines = cleaned.split(/\r?\n/);
+  const htmlParts = [];
+  let inList = false;
 
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed === "**") continue;
+  const formatInline = (text) =>
+    escapeHtml(text)
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*\n]+?)\*/g, "<strong>$1</strong>");
 
-        const bulletMatch = trimmed.match(/^(?:[-*]|\d+\.)\s+(.*)$/);
-        if (bulletMatch) {
-          if (!inList) {
-            htmlParts.push("<ul>");
-            inList = true;
-          }
-          const itemHtml = escapeHtml(bulletMatch[1]).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-          htmlParts.push(`<li>${itemHtml}</li>`);
-        } else {
-          if (inList) {
-            htmlParts.push("</ul>");
-            inList = false;
-          }
-          const pHtml = escapeHtml(trimmed).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-          htmlParts.push(`<p>${pHtml}</p>`);
-        }
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed === "**" || trimmed === "*") continue;
+
+    const bulletMatch = trimmed.match(/^(?:[-*•]|\d+\.)\s+(.*)$/);
+    if (bulletMatch) {
+      if (!inList) {
+        htmlParts.push("<ul>");
+        inList = true;
       }
-
-      if (inList) htmlParts.push("</ul>");
-      return htmlParts.join("");
-    }
-
-    function splitBlocks(text = "") {
-      const clean = text.replace(/\r\n/g, "\n").trim();
-      const m1 = clean.match(/(?:^|\n)\s*1\.\s*\*{0,2}Quy luật cốt lõi[^\n]*\*{0,2}[:\s]*([\s\S]*?)(?=(?:\n\s*2\.\s*\*{0,2}Ánh xạ)|$)/i);
-      const m2 = clean.match(/(?:^|\n)\s*2\.\s*\*{0,2}Ánh xạ[^\n]*\*{0,2}[:\s]*([\s\S]*?)(?=(?:\n\s*3\.\s*\*{0,2}Câu hỏi)|$)/i);
-      const m3 = clean.match(/(?:^|\n)\s*3\.\s*\*{0,2}Câu hỏi phản biện[^\n]*\*{0,2}[:\s]*([\s\S]*)$/i);
-
-      if (!m1 && !m2 && !m3) {
-        return [clean, "", ""];
+      htmlParts.push(`<li>${formatInline(bulletMatch[1])}</li>`);
+    } else {
+      if (inList) {
+        htmlParts.push("</ul>");
+        inList = false;
       }
-      return [
-        (m1?.[1] || "").trim(),
-        (m2?.[1] || "").trim(),
-        (m3?.[1] || "").trim(),
-      ];
+      htmlParts.push(`<p>${formatInline(trimmed)}</p>`);
     }
+  }
+
+  if (inList) htmlParts.push("</ul>");
+  return htmlParts.join("");
+}
+
+function splitBlocks(text = "") {
+  const clean = text.replace(/\r\n/g, "\n").trim();
+
+  // Tách không phân biệt có số 1./2./3. hay dấu bullet/sao ở đầu hay không
+  const s1 = clean.search(/(?:^|\n)\s*(?:[-*•]\s*)?(?:1\.\s*)?\*{0,2}Quy luật cốt lõi/i);
+  const s2 = clean.search(/(?:^|\n)\s*(?:[-*•]\s*)?(?:2\.\s*)?\*{0,2}Ánh xạ/i);
+  const s3 = clean.search(/(?:^|\n)\s*(?:[-*•]\s*)?(?:3\.\s*)?\*{0,2}Câu hỏi phản biện/i);
+
+  const cutHeader = (chunk) =>
+    chunk
+      .replace(/^\s*(?:[-*•]\s*)?(?:[123]\.\s*)?\*{0,2}(?:Quy luật cốt lõi|Ánh xạ[^:\n]*|Câu hỏi phản biện)\*{0,2}\s*[:\-]?\s*/i, "")
+      .trim();
+
+  if (s2 === -1 && s3 === -1) return [clean, "", ""];
+
+  const b1 = s1 !== -1
+    ? clean.slice(s1, s2 !== -1 ? s2 : (s3 !== -1 ? s3 : clean.length))
+    : clean.slice(0, s2 !== -1 ? s2 : s3);
+
+  const b2 = s2 !== -1
+    ? clean.slice(s2, s3 !== -1 ? s3 : clean.length)
+    : "";
+
+  const b3 = s3 !== -1 ? clean.slice(s3) : "";
+
+  return [cutHeader(b1), cutHeader(b2), cutHeader(b3)];
+}
 
     document.getElementById('runBtn').onclick = async () => {
       const apiKey = (localStorage.getItem('gemini_byok_key') || keyInput.value).trim();
