@@ -107,7 +107,8 @@
       const cleaned = String(raw)
         .trim()
         .replace(/^\*{1,2}|\*{1,2}$/g, "")
-        .replace(/^[^A-Za-zÀ-ỹ0-9]*Quy luật cốt lõi\*{0,2}\s*[:\-]?\s*/i, "");
+        .replace(/^(?:[-*•]\s*)?(?:\*{0,2}(?:Quy luật cốt lõi|Ánh xạ thực tế|Câu hỏi phản biện)\*{0,2}\s*[:\-]?\s*)+/i, "");
+
       const lines = cleaned.split(/\r?\n/);
       const htmlParts = [];
       let inList = false;
