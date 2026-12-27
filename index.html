@@ -163,16 +163,37 @@ function splitBlocks(text = "") {
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-              contents: [{ parts: [{ text: concept }] }]
-            })
+            body: JSON.stringify(body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{ parts: [{ text: concept }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              rule: { type: "STRING" },
+              mapping: { type: "STRING" },
+              challenge: { type: "STRING" }
+            },
+            required: ["rule", "mapping", "challenge"]
           }
-        );
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error?.message || 'Lỗi gọi API');
-        const out = data.candidates?.[0]?.content?.parts?.map(p => p.text).join('\n') || '';
-        const [b1, b2, b3] = splitBlocks(out);
+        }
+      })
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error?.message || 'Lỗi gọi API');
+  const out = data.candidates?.[0]?.content?.parts?.map(p => p.text).join('\n') || '';
+  let b1 = '', b2 = '', b3 = '';
+
+  try {
+    const parsed = JSON.parse(out);
+    b1 = parsed.rule || '';
+    b2 = parsed.mapping || '';
+    b3 = parsed.challenge || '';
+  } catch {
+    [b1, b2, b3] = splitBlocks(out);
+  }
 
         c1.classList.remove('muted');
         c2.classList.remove('muted');
