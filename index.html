@@ -10,6 +10,7 @@
     .row { display: flex; gap: 8px; flex-wrap: wrap; }
     input { flex: 1; min-width: 220px; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
     button { padding: 10px 14px; border-radius: 8px; border: 0; background: #38bdf8; color: #0f172a; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
     button.secondary { background: #334155; color: #e2e8f0; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px; line-height: 1.5; }
@@ -26,7 +27,7 @@
 
   <div class="box">
     <div class="row" style="margin-bottom:10px;">
-      <input id="apiKey" type="password" placeholder="Dán Gemini API Key (lưu ở máy bạn)" />
+      <input id="apiKey" type="password" placeholder="Dán Gemini API Key (lưu ở máy bạn)" autocomplete="off" />
       <button id="saveKey" class="secondary" type="button">Lưu key</button>
       <button id="clearKey" class="secondary" type="button">Xóa key</button>
     </div>
@@ -44,25 +45,54 @@
   </div>
 
   <script>
-    const SYSTEM_PROMPT = `Bạn là cố vấn phân tích liên ngành cho sinh viên Quản trị Khách sạn & Nghiên cứu Khoa học (UEH). Khi người dùng nhập 1 khái niệm bất kỳ, luôn trả về đúng 3 khối: 1. Quy luật cốt lõi (1–2 câu, không dùng từ sáo rỗng). 2. Ánh xạ sang 2–3 bối cảnh thực tế (ưu tiên vận hành khách sạn, F&B, lữ hành + 1 lĩnh vực nền như tâm lý học hoặc kinh tế vi mô), nêu rõ vì sao đúng và rủi ro áp dụng sai. 3. 1 câu hỏi phản biện (dạng tình huống có đánh đổi, không hỏi định nghĩa). Lưu ý: Mỗi mục tối đa 2 câu ngắn; tổng output gọn, ưu tiên ví dụ cụ thể hơn giải thích dài.`;
+    const SYSTEM_PROMPT = `Bạn là cố vấn phân tích liên ngành cho sinh viên Quản trị Khách sạn & Nghiên cứu Khoa học (UEH). Khi người dùng nhập 1 khái niệm bất kỳ, luôn trả về đúng 3 khối: 1. Quy luật cốt lõi (1–2 câu, không dùng từ sáo rỗng). 2. Ánh xạ sang 2–3 bối cảnh thực tế (ưu tiên vận hành khách sạn, F&B, lữ hành + 1 lĩnh vực nền như tâm lý học hoặc kinh tế vi mô), nêu rõ vì sao đúng và rủi ro áp dụng sai. 3. 1 câu hỏi phản biện (dạng tình huống có đánh đổi, không hỏi định nghĩa). Lưu ý: Mỗi mục tối đa 2 câu ngắn; tổng output gọn, ưu tiên ví dụ cụ thể hơn giải thích dài. Luôn bắt đầu đúng 3 khối: "1. Quy luật cốt lõi:", "2. Ánh xạ thực tế:", "3. Câu hỏi phản biện:".`;
 
     const keyInput = document.getElementById('apiKey');
+    const conceptInput = document.getElementById('concept');
+    const saveKeyBtn = document.getElementById('saveKey');
+    const clearKeyBtn = document.getElementById('clearKey');
+    const runBtn = document.getElementById('runBtn');
     const statusEl = document.getElementById('status');
-    const c1 = document.getElementById('c1'), c2 = document.getElementById('c2'), c3 = document.getElementById('c3');
+    const c1 = document.getElementById('c1');
+    const c2 = document.getElementById('c2');
+    const c3 = document.getElementById('c3');
+
+    let isRunning = false;
 
     keyInput.value = localStorage.getItem('gemini_byok_key') || '';
-    document.getElementById('saveKey').onclick = () => {
-      localStorage.setItem('gemini_byok_key', keyInput.value.trim());
-      statusEl.textContent = 'Đã lưu API key vào trình duyệt.';
-    };
-    document.getElementById('clearKey').onclick = () => {
+
+    function saveApiKey() {
+      const cleanedKey = keyInput.value.trim();
+      localStorage.setItem('gemini_byok_key', cleanedKey);
+      keyInput.value = cleanedKey;
+      statusEl.textContent = cleanedKey
+        ? 'Đã lưu API key vào trình duyệt.'
+        : 'API key trống — chưa có key nào được lưu.';
+    }
+
+    saveKeyBtn.onclick = saveApiKey;
+
+    clearKeyBtn.onclick = () => {
       localStorage.removeItem('gemini_byok_key');
       keyInput.value = '';
       statusEl.textContent = 'Đã xóa API key.';
     };
 
+    keyInput.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.key !== 'Enter') return;
+      e.preventDefault();
+      saveApiKey();
+      conceptInput.focus();
+    });
+
+    conceptInput.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.key !== 'Enter' || e.shiftKey) return;
+      e.preventDefault();
+      if (!isRunning) runBtn.click();
+    });
+
     function escapeHtml(str = "") {
-      return str
+      return String(str)
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
@@ -70,130 +100,150 @@
         .replace(/'/g, "&#39;");
     }
 
-   function renderCardMarkdown(raw = "") {
-  const cleaned = raw
-  .trim()
-  .replace(/^\*{1,2}|\*{1,2}$/g, "")
-  .replace(/^[^A-Za-zÀ-ỹ0-9]*Quy luật cốt lõi\*{0,2}\s*[:\-]?\s*/i, "");
-  const lines = cleaned.split(/\r?\n/);
-  const htmlParts = [];
-  let inList = false;
+    function renderCardMarkdown(raw = "") {
+      const cleaned = String(raw)
+        .trim()
+        .replace(/^\*{1,2}|\*{1,2}$/g, "")
+        .replace(/^[^A-Za-zÀ-ỹ0-9]*Quy luật cốt lõi\*{0,2}\s*[:\-]?\s*/i, "");
+      const lines = cleaned.split(/\r?\n/);
+      const htmlParts = [];
+      let inList = false;
 
-  const formatInline = (text) =>
-    escapeHtml(text)
-      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*([^*\n]+?)\*/g, "<strong>$1</strong>");
+      const formatInline = (text) =>
+        escapeHtml(text)
+          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+          .replace(/\*([^*\n]+?)\*/g, "<strong>$1</strong>");
 
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed === "**" || trimmed === "*") continue;
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed === "**" || trimmed === "*") continue;
 
-    const bulletMatch = trimmed.match(/^(?:[-*•]|\d+\.)\s+(.*)$/);
-    if (bulletMatch) {
-      if (!inList) {
-        htmlParts.push("<ul>");
-        inList = true;
+        const bulletMatch = trimmed.match(/^(?:[-*•]|\d+\.)\s+(.*)$/);
+        if (bulletMatch) {
+          if (!inList) {
+            htmlParts.push("<ul>");
+            inList = true;
+          }
+          htmlParts.push(`<li>${formatInline(bulletMatch[1])}</li>`);
+        } else {
+          if (inList) {
+            htmlParts.push("</ul>");
+            inList = false;
+          }
+          htmlParts.push(`<p>${formatInline(trimmed)}</p>`);
+        }
       }
-      htmlParts.push(`<li>${formatInline(bulletMatch[1])}</li>`);
-    } else {
-      if (inList) {
-        htmlParts.push("</ul>");
-        inList = false;
+
+      if (inList) htmlParts.push("</ul>");
+      return htmlParts.join("") || `<p>${escapeHtml(cleaned)}</p>`;
+    }
+
+    function splitBlocks(text = "") {
+      const clean = String(text)
+        .replace(/\r\n/g, "\n")
+        .replace(/^\s*(?:[-*•]\s*)?\*{0,2}Quy luật cốt lõi\*{0,2}\s*[:\-]?\s*\n?/i, "1. Quy luật cốt lõi: ")
+        .trim();
+
+      const findIndex = (patterns) => {
+        for (const re of patterns) {
+          const m = clean.match(re);
+          if (m && typeof m.index === "number") return { index: m.index, length: m[0].length };
+        }
+        return null;
+      };
+
+      const h1 = findIndex([/(?:^|\n)\s*(?:[-*•]\s*)?(?:1\.\s*)?\*{0,2}Quy luật cốt lõi[^\n]*\*{0,2}\s*[:\-]?/i]);
+      const h2 = findIndex([/(?:^|\n)\s*(?:[-*•]\s*)?(?:2\.\s*)?\*{0,2}Ánh xạ[^\n]*\*{0,2}\s*[:\-]?/i]);
+      const h3 = findIndex([/(?:^|\n)\s*(?:[-*•]\s*)?(?:3\.\s*)?\*{0,2}Câu hỏi phản biện[^\n]*\*{0,2}\s*[:\-]?/i]);
+
+      if (!h2 && !h3) return [clean, "", ""];
+
+      const start1 = h1 ? h1.index + h1.length : 0;
+      const end1 = h2 ? h2.index : (h3 ? h3.index : clean.length);
+      const start2 = h2 ? h2.index + h2.length : -1;
+      const end2 = h3 ? h3.index : clean.length;
+      const start3 = h3 ? h3.index + h3.length : -1;
+
+      return [
+        clean.slice(start1, end1).trim(),
+        start2 !== -1 ? clean.slice(start2, end2).trim() : "",
+        start3 !== -1 ? clean.slice(start3).trim() : "",
+      ];
+    }
+
+    function parseModelOutput(raw = "") {
+      const strippedFence = String(raw)
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+
+      try {
+        const parsed = JSON.parse(strippedFence);
+        if (parsed && typeof parsed === "object") {
+          return [
+            String(parsed.rule || "").trim(),
+            String(parsed.mapping || "").trim(),
+            String(parsed.challenge || "").trim(),
+          ];
+        }
+      } catch {
+        // Fallback sang tách text nếu model không trả JSON hợp lệ
       }
-      htmlParts.push(`<p>${formatInline(trimmed)}</p>`);
+      return splitBlocks(strippedFence);
     }
-  }
 
-  if (inList) htmlParts.push("</ul>");
-  return htmlParts.join("");
-}
+    runBtn.onclick = async () => {
+      if (isRunning) return;
 
-function splitBlocks(text = "") {
-  const clean = text
-    .replace(/\r\n/g, "\n")
-    .replace(/^\s*(?:[-*•]\s*)?\*{0,2}Quy luật cốt lõi\*{0,2}\s*[:\-]?\s*\n?/i, "1. Quy luật cốt lõi: ")
-    .trim();
-
-  const findIndex = (patterns) => {
-    for (const re of patterns) {
-      const m = clean.match(re);
-      if (m && typeof m.index === "number") return { index: m.index, length: m[0].length };
-    }
-    return null;
-  };
-
-  const h1 = findIndex([
-    /(?:^|\n)\s*(?:[-*•]\s*)?(?:1\.\s*)?\*{0,2}Quy luật cốt lõi[^\n]*\*{0,2}\s*[:\-]?/i,
-  ]);
-  const h2 = findIndex([
-    /(?:^|\n)\s*(?:[-*•]\s*)?(?:2\.\s*)?\*{0,2}Ánh xạ[^\n]*\*{0,2}\s*[:\-]?/i,
-  ]);
-  const h3 = findIndex([
-    /(?:^|\n)\s*(?:[-*•]\s*)?(?:3\.\s*)?\*{0,2}Câu hỏi phản biện[^\n]*\*{0,2}\s*[:\-]?/i,
-  ]);
-
-  if (!h2 && !h3) {
-    return [clean, "", ""];
-  }
-
-  const start1 = h1 ? h1.index + h1.length : 0;
-  const end1 = h2 ? h2.index : (h3 ? h3.index : clean.length);
-
-  const start2 = h2 ? h2.index + h2.length : -1;
-  const end2 = h3 ? h3.index : clean.length;
-
-  const start3 = h3 ? h3.index + h3.length : -1;
-
-  const b1 = clean.slice(start1, end1).trim();
-  const b2 = start2 !== -1 ? clean.slice(start2, end2).trim() : "";
-  const b3 = start3 !== -1 ? clean.slice(start3).trim() : "";
-
-  return [b1, b2, b3];
-}
-    document.getElementById('runBtn').onclick = async () => {
       const apiKey = (localStorage.getItem('gemini_byok_key') || keyInput.value).trim();
-      const concept = document.getElementById('concept').value.trim();
-      if (!apiKey) return (statusEl.textContent = 'Bạn cần nhập Gemini API Key trước.');
-      if (!concept) return (statusEl.textContent = 'Nhập 1 khái niệm để phân tích.');
+      const concept = conceptInput.value.trim();
+      if (!apiKey) {
+        statusEl.textContent = 'Bạn cần nhập Gemini API Key trước.';
+        keyInput.focus();
+        return;
+      }
+      if (!concept) {
+        statusEl.textContent = 'Nhập 1 khái niệm để phân tích.';
+        conceptInput.focus();
+        return;
+      }
 
+      isRunning = true;
+      runBtn.disabled = true;
       statusEl.textContent = 'Đang phân tích...';
+
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents: [{ parts: [{ text: concept }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              rule: { type: "STRING" },
-              mapping: { type: "STRING" },
-              challenge: { type: "STRING" }
-            },
-            required: ["rule", "mapping", "challenge"]
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+              contents: [{ parts: [{ text: concept }] }],
+              generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: {
+                  type: "OBJECT",
+                  properties: {
+                    rule: { type: "STRING" },
+                    mapping: { type: "STRING" },
+                    challenge: { type: "STRING" }
+                  },
+                  propertyOrdering: ["rule", "mapping", "challenge"],
+                  required: ["rule", "mapping", "challenge"]
+                }
+              }
+            })
           }
-        }
-      })
-    }
-  );
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error?.message || 'Lỗi gọi API');
-  const out = data.candidates?.[0]?.content?.parts?.map(p => p.text).join('\n') || '';
-  let b1 = '', b2 = '', b3 = '';
+        );
 
-  try {
-    const parsed = JSON.parse(out);
-    b1 = parsed.rule || '';
-    b2 = parsed.mapping || '';
-    b3 = parsed.challenge || '';
-  } catch {
-    [b1, b2, b3] = splitBlocks(out);
-  }
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error?.message || 'Lỗi gọi API');
+
+        const out = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('\n') || '';
+        const [b1, b2, b3] = parseModelOutput(out);
 
         c1.classList.remove('muted');
         c2.classList.remove('muted');
@@ -205,6 +255,9 @@ function splitBlocks(text = "") {
         statusEl.textContent = 'Xong.';
       } catch (err) {
         statusEl.textContent = 'Lỗi: ' + err.message;
+      } finally {
+        isRunning = false;
+        runBtn.disabled = false;
       }
     };
   </script>
